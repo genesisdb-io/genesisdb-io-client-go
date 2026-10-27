@@ -1,0 +1,29 @@
+name: Release
+
+# Triggered by hand with the version to tag. Go modules are published by
+# tagging, the proxy picks the tag up on first go get.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to tag, for example 2.0.0
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./... && go test ./...
+      - name: Tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "v${{ inputs.version }}" -m "v${{ inputs.version }}"
+          git push origin "v${{ inputs.version }}"
+      - run: curl -fsS "https://proxy.golang.org/github.com/genesisdb-io/genesisdb-io-client-go/v2/@v/v${{ inputs.version }}.info" || true

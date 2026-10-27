@@ -1,660 +1,172 @@
-# GenesisDB Go SDK
+# GenesisDB client for Go
 
-This is the official Go SDK for GenesisDB, an awesome and production ready event store database system for building event-driven apps.
+The official Go client for [GenesisDB](https://www.genesisdb.io), the open source event sourcing database. Standard library only, no dependencies.
 
-## GenesisDB Advantages
-
-* Incredibly fast when reading, fast when writing 🚀
-* Easy backup creation and recovery
-* [CloudEvents](https://cloudevents.io/) compatible
-* GDPR-ready
-* Easily accessible via the HTTP interface
-* Auditable. Guarantee database consistency
-* Logging and metrics for Prometheus
-* SQL like query language called GenesisDB Query Language (GDBQL)
-* ...
-
-This SDK provides a simple interface to interact with the GenesisDB API.
-
-## Requirements
-
-* Go 1.22 or higher
-
-## Installation
+> **Version 2.0.0 targets GenesisDB 2.0 and is not compatible with GenesisDB 1.x servers or with the 1.x client API.** Routes, configuration, type names and method signatures have changed. Keep a 1.x client for a 1.x server.
+>
+> Existing 1.x clients keep working against a GenesisDB 2.0 server through deprecated route aliases, so the server can be upgraded first and the clients at your own pace. New 2.0 features (stored events returned by commit, upper bounds, schemas, typed errors) need this 2.0.0 client.
 
 ```bash
-go get github.com/genesisdb-io/genesisdb-io-client-go
+go get github.com/genesisdb-io/genesisdb-io-client-go/v2
 ```
 
-## Configuration
-
-The SDK requires the following environment variables to be set:
-
-* `GENESISDB_API_URL`: The URL of the GenesisDB API
-* `GENESISDB_API_VERSION`: The version of the API to use
-* `GENESISDB_AUTH_TOKEN`: Your authentication token
-
-Alternatively, you can pass these values directly when creating the client:
+## Quick start
 
 ```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
+import "github.com/genesisdb-io/genesisdb-io-client-go/v2/genesisdb"
 
-config := &genesisdb.Config{
-    APIURL:     "https://your-api-url",
-    APIVersion: "v1",
-    AuthToken:  "your-auth-token",
-}
+db, err := genesisdb.New(genesisdb.Config{URL: "http://localhost:8080", Token: os.Getenv("GENESISDB_AUTH_TOKEN")})
 
-client, err := genesisdb.NewClient(config)
-if err != nil {
-    log.Fatal(err)
-}
+stored, err := db.Commit(ctx, []genesisdb.NewEvent{
+    {Source: "io.example.shop", Subject: "/customer/42", Type: "io.example.shop.customer-registered", Data: map[string]any{"name": "Bruce Wayne"}},
+})
+
+events, err := db.Fetch(ctx, "/customer/42", nil)
 ```
 
-## Usage
+`URL` and `Token` fall back to `GENESISDB_URL` and `GENESISDB_AUTH_TOKEN`, so `genesisdb.New(genesisdb.Config{})` works in an environment that sets both. Every method takes a `context.Context`.
 
-### Streaming Events
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-events, err := client.StreamEvents("/customer")
-if err != nil {
-    log.Fatal(err)
-}
-
-for _, event := range events {
-    fmt.Printf("Event Type: %s, Data: %v\n", event.Type, event.Data)
-}
-```
-
-### Stream Events from lower bound
+## Events
 
 ```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
+// Commit a batch atomically. The server assigns ID, time and hashes and returns the stored events.
+stored, err := db.Commit(ctx, []genesisdb.NewEvent{
+    {Source: "io.example.shop", Subject: "/order/1", Type: "io.example.shop.order-placed", Data: Order{Total: 99.5}},
+    {Source: "io.example.shop", Subject: "/order/1/item/1", Type: "io.example.shop.item-added", Data: Item{SKU: "A1", Qty: 2}},
+})
+stored[0].ID   // "3f2c..."
+stored[0].Hash // "a9b1..."
 
-options := &genesisdb.StreamOptions{
-    LowerBound:            "2d6d4141-6107-4fb2-905f-445730f4f2a9",
-    IncludeLowerBoundEvent: true,
-}
+// Data is any value that encodes to a JSON object: a struct, a map or json.RawMessage.
+// Decode a stored payload with DataAs.
+var order Order
+err = stored[0].DataAs(&order)
 
-events, err := client.StreamEvents("/", options)
-if err != nil {
-    log.Fatal(err)
-}
+// Fetch a subject with all descendants, in commit order.
+all, err := db.Fetch(ctx, "/order/1", nil)
 
-for _, event := range events {
-    fmt.Printf("Event Type: %s, Data: %v\n", event.Type, event.Data)
-}
-```
+// Resume after a known event, or stop at one.
+since, err := db.Fetch(ctx, "/order", &genesisdb.FetchOptions{LowerBound: lastSeenID})
+until, err := db.Fetch(ctx, "/order", &genesisdb.FetchOptions{UpperBound: someID, IncludeUpperBoundEvent: true})
 
-### Stream Events with upper bound
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    UpperBound:            "9f3e4141-7208-4fb2-905f-445730f4f3b1",
-    IncludeUpperBoundEvent: false,
-}
-
-events, err := client.StreamEvents("/", options)
-if err != nil {
-    log.Fatal(err)
-}
-
-for _, event := range events {
-    fmt.Printf("Event Type: %s, Data: %v\n", event.Type, event.Data)
-}
-```
-
-### Stream Events with both lower and upper bounds
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    LowerBound:            "2d6d4141-6107-4fb2-905f-445730f4f2a9",
-    IncludeLowerBoundEvent: true,
-    UpperBound:            "9f3e4141-7208-4fb2-905f-445730f4f3b1",
-    IncludeUpperBoundEvent: false,
-}
-
-events, err := client.StreamEvents("/", options)
-if err != nil {
-    log.Fatal(err)
-}
-
-for _, event := range events {
-    fmt.Printf("Event Type: %s, Data: %v\n", event.Type, event.Data)
-}
-```
-
-### Stream Events with latest by event type
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    LatestByEventType: "io.genesisdb.app.customer-updated",
-}
-
-events, err := client.StreamEvents("/", options)
-if err != nil {
-    log.Fatal(err)
-}
-
-for _, event := range events {
-    fmt.Printf("Event Type: %s, Data: %v\n", event.Type, event.Data)
-}
-```
-
-This feature allows you to stream only the latest event of a specific type for each subject. Useful for getting the current state of entities.
-
-### Observing Events in Real-Time
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-// Start observing events for a subject
-eventChan, errorChan := client.ObserveEvents("/customer")
-
-// Listen for events in a goroutine
-go func() {
-    for {
-        select {
-        case event := <-eventChan:
-            fmt.Printf("Real-time event: Type=%s, Subject=%s, Data=%v\n",
-                event.Type, event.Subject, event.Data)
-        case err := <-errorChan:
-            if err != nil {
-                fmt.Printf("Observe error: %v\n", err)
-            }
-            return
-        }
-    }
-}()
-
-// The observe connection will stay open and stream events as they occur
-```
-
-### Observe Events from lower bound (Message queue)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    LowerBound:            "2d6d4141-6107-4fb2-905f-445730f4f2a9",
-    IncludeLowerBoundEvent: true,
-}
-
-// Start observing events for a subject with lower bound
-eventChan, errorChan := client.ObserveEvents("/customer", options)
-
-// Listen for events in a goroutine
-go func() {
-    for {
-        select {
-        case event := <-eventChan:
-            fmt.Printf("Real-time event: Type=%s, Subject=%s, Data=%v\n",
-                event.Type, event.Subject, event.Data)
-        case err := <-errorChan:
-            if err != nil {
-                fmt.Printf("Observe error: %v\n", err)
-            }
-            return
-        }
-    }
-}()
-
-// The observe connection will stay open and stream events as they occur
-```
-
-### Observe Events with upper bound (Message queue)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    UpperBound:            "9f3e4141-7208-4fb2-905f-445730f4f3b1",
-    IncludeUpperBoundEvent: false,
-}
-
-// Start observing events for a subject with upper bound
-eventChan, errorChan := client.ObserveEvents("/customer", options)
-
-// Listen for events in a goroutine
-go func() {
-    for {
-        select {
-        case event := <-eventChan:
-            fmt.Printf("Real-time event: Type=%s, Subject=%s, Data=%v\n",
-                event.Type, event.Subject, event.Data)
-        case err := <-errorChan:
-            if err != nil {
-                fmt.Printf("Observe error: %v\n", err)
-            }
-            return
-        }
-    }
-}()
-```
-
-### Observe Events with both bounds (Message queue)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    LowerBound:            "2d6d4141-6107-4fb2-905f-445730f4f2a9",
-    IncludeLowerBoundEvent: true,
-    UpperBound:            "9f3e4141-7208-4fb2-905f-445730f4f3b1",
-    IncludeUpperBoundEvent: false,
-}
-
-// Start observing events for a subject with both bounds
-eventChan, errorChan := client.ObserveEvents("/customer", options)
-
-// Listen for events in a goroutine
-go func() {
-    for {
-        select {
-        case event := <-eventChan:
-            fmt.Printf("Real-time event: Type=%s, Subject=%s, Data=%v\n",
-                event.Type, event.Subject, event.Data)
-        case err := <-errorChan:
-            if err != nil {
-                fmt.Printf("Observe error: %v\n", err)
-            }
-            return
-        }
-    }
-}()
-```
-
-### Observe Latest Events by Event Type (Message queue)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-options := &genesisdb.StreamOptions{
-    LatestByEventType: "io.genesisdb.app.customer-updated",
-}
-
-// Start observing latest events by type
-eventChan, errorChan := client.ObserveEvents("/customer", options)
-
-// Listen for events in a goroutine
-go func() {
-    for {
-        select {
-        case event := <-eventChan:
-            fmt.Printf("Latest event: Type=%s, Subject=%s, Data=%v\n",
-                event.Type, event.Subject, event.Data)
-        case err := <-errorChan:
-            if err != nil {
-                fmt.Printf("Observe error: %v\n", err)
-            }
-            return
-        }
-    }
-}()
-```
-
-### Committing Events
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-// Example for creating new events
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/customer",
-        Type:    "io.genesisdb.app.customer-added",
-        Data: map[string]interface{}{
-            "firstName": "Bruce",
-            "lastName": "Wayne",
-            "emailAddress": "bruce.wayne@enterprise.wayne"
-        },
-    },
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/customer",
-        Type:    "io.genesisdb.app.customer-added",
-        Data: map[string]interface{}{
-            "firstName": "Alfred",
-            "lastName": "Pennyworth",
-            "emailAddress": "alfred.pennyworth@enterprise.wayne"
-        },
-    },
-    {
-        Source: "io.genesisdb.store",
-        Subject: "/article",
-        Type:    "io.genesisdb.store.article-added",
-        Data: map[string]interface{}{
-            "name": "Tumbler",
-            "color": "black",
-            "price": 2990000.00
-        },
-    },
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/customer/fed2902d-0135-460d-8605-263a06308448",
-        Type:    "io.genesisdb.app.customer-personaldata-changed",
-        Data: map[string]interface{}{
-            "firstName": "Angus",
-            "lastName": "MacGyver",
-            "emailAddress": "angus.macgyer@phoenix.foundation"
-        },
-    },
-}
-
-err := client.CommitEvents(events)
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-### Usage of referenced data (GDPR)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/user/456",
-        Type:    "io.genesisdb.app.user-created",
-        Data: map[string]interface{}{
-            "firstName": "John",
-            "lastName": "Doe",
-            "email": "john.doe@example.com",
-        },
-    },
-}
-
-options := &genesisdb.CommitOptions{
-    StoreDataAsReference: true,
-}
-
-err := client.CommitEventsWithOptions(events, options)
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-### Deleting referenced data (GDPR)
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-err := client.EraseData("/user/456")
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-### Committing Events with Preconditions
-
-```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-// Example for creating events with preconditions
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/foo/21",
-        Type:    "io.genesisdb.app.foo-added",
-        Data: map[string]interface{}{
-            "value": "Foo",
-        },
-    },
-}
-
+// Only the newest event of a type below the subject.
+latest, err := db.Fetch(ctx, "/order/1", &genesisdb.FetchOptions{LatestByEventType: "io.example.shop.order-placed"})
 ```
 
 ## Preconditions
 
-Preconditions allow you to enforce certain checks on the server before committing events. GenesisDB supports multiple precondition types:
-
-### isSubjectNew
-Ensures that a subject is new (has no existing events):
+Preconditions are checked atomically with the commit. A failed precondition returns `*PreconditionFailedError` and writes nothing.
 
 ```go
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/user/456",
-        Type:    "io.genesisdb.app.user-created",
-        Data: map[string]interface{}{
-            "firstName": "John",
-            "lastName": "Doe",
-            "email": "john.doe@example.com",
-        },
-    },
-}
+_, err := db.Commit(ctx, events,
+    genesisdb.IsSubjectNew("/customer/42"),
+    genesisdb.IsQueryResultTrue("STREAM e FROM events WHERE e.data.email == 'bruce@example.com' MAP COUNT() == 0"),
+)
 
-preconditions := []genesisdb.Precondition{
-    {
-        Type: "isSubjectNew",
-        Payload: map[string]interface{}{
-            "subject": "/user/456",
-        },
-    },
-}
-
-err := client.CommitEventsWithPreconditions(events, preconditions)
-if err != nil {
-    log.Fatal(err)
+var failed *genesisdb.PreconditionFailedError
+if errors.As(err, &failed) {
+    log.Println(failed.Type, failed.Reason) // "isSubjectNew" "subject /customer/42 already has events"
 }
 ```
 
-### isSubjectExisting
-Ensures that events exist for the specified subject:
+`IsSubjectNew`, `IsSubjectExisting`, `IsQueryResultTrue`.
+
+## Subscriptions
+
+`Subscribe` delivers the existing history first, then new events as they are committed. It calls the handler for every event and returns when the context is done, when the handler returns an error, or when the server ends the stream.
 
 ```go
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/user/456",
-        Type:    "io.genesisdb.app.user-created",
-        Data: map[string]interface{}{
-            "firstName": "John",
-            "lastName": "Doe",
-            "email": "john.doe@example.com",
-        },
-    },
-}
+ctx, cancel := context.WithCancel(context.Background())
+defer cancel()
 
-preconditions := []genesisdb.Precondition{
-    {
-        Type: "isSubjectExisting",
-        Payload: map[string]interface{}{
-            "subject": "/user/456",
-        },
-    },
-}
-
-err := client.CommitEventsWithPreconditions(events, preconditions)
-if err != nil {
-    log.Fatal(err)
-}
+err := db.Subscribe(ctx, "/order", &genesisdb.SubscribeOptions{Interval: 500 * time.Millisecond}, func(event genesisdb.Event) error {
+    log.Println(event.Type, string(event.Data))
+    return nil
+})
 ```
 
-### isQueryResultTrue
-Evaluates a query and ensures the result is truthy. Supports the full GDBQL feature set including complex WHERE clauses, aggregations, and calculated fields.
+The `FetchOptions` bounds work here as well, so a consumer that persists the last processed event ID resumes with `LowerBound`.
 
-**Basic uniqueness check:**
-```go
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.app",
-        Subject: "/user/456",
-        Type:    "io.genesisdb.app.user-created",
-        Data: map[string]interface{}{
-            "firstName": "John",
-            "lastName": "Doe",
-            "email": "john.doe@example.com",
-        },
-    },
-}
+## Queries
 
-preconditions := []genesisdb.Precondition{
-    {
-        Type: "isQueryResultTrue",
-        Payload: map[string]interface{}{
-            "query": "STREAM e FROM events WHERE e.data.email == 'john.doe@example.com' MAP COUNT() == 0",
-        },
-    },
-}
-
-err := client.CommitEventsWithPreconditions(events, preconditions)
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-**Business rule enforcement (transaction limits):**
-```go
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.banking",
-        Subject: "/user/123/transactions",
-        Type:    "io.genesisdb.banking.transaction-processed",
-        Data: map[string]interface{}{
-            "amount": 500.00,
-            "currency": "EUR",
-        },
-    },
-}
-
-preconditions := []genesisdb.Precondition{
-    {
-        Type: "isQueryResultTrue",
-        Payload: map[string]interface{}{
-            "query": "STREAM e FROM events WHERE e.subject UNDER '/user/123' AND e.type == 'transaction-processed' AND e.time >= '2024-01-01T00:00:00Z' MAP SUM(e.data.amount) + 500 <= 10000",
-        },
-    },
-}
-
-err := client.CommitEventsWithPreconditions(events, preconditions)
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-**Complex validation with aggregations:**
-```go
-events := []genesisdb.Event{
-    {
-        Source: "io.genesisdb.events",
-        Subject: "/conference/2024/registrations",
-        Type:    "io.genesisdb.events.registration-created",
-        Data: map[string]interface{}{
-            "attendeeId": "att-789",
-            "ticketType": "premium",
-        },
-    },
-}
-
-preconditions := []genesisdb.Precondition{
-    {
-        Type: "isQueryResultTrue",
-        Payload: map[string]interface{}{
-            "query": "STREAM e FROM events WHERE e.subject UNDER '/conference/2024/registrations' AND e.type == 'registration-created' GROUP BY e.data.ticketType HAVING e.data.ticketType == 'premium' MAP COUNT() < 50",
-        },
-    },
-}
-
-err := client.CommitEventsWithPreconditions(events, preconditions)
-if err != nil {
-    log.Fatal(err)
-}
-```
-
-**Supported GDBQL Features in Preconditions:**
-- WHERE conditions with AND/OR/IN/BETWEEN operators
-- Hierarchical subject queries (UNDER, DESCENDANTS)
-- Aggregation functions (COUNT, SUM, AVG, MIN, MAX)
-- GROUP BY with HAVING clauses
-- ORDER BY and LIMIT clauses
-- Calculated fields and expressions
-- Nested field access (e.data.address.city)
-- String concatenation and arithmetic operations
-
-If a precondition fails, the commit returns HTTP 412 (Precondition Failed) with details about which condition failed.
-
-### Querying Events
+[GDBQL](https://github.com/genesisdb-io/genesisdb/blob/main/docs/gdbql.md) runs on the server. `Query` returns raw JSON rows, `QueryInto` decodes them into a slice.
 
 ```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
-
-query := `
-STREAM e FROM events
-WHERE e.type == 'io.genesisdb.app.customer-added'
-ORDER BY e.time
-MAP { id: e.id, firstName: e.data.firstName, lastName: e.data.lastName }
-`
-
-results, err := client.Q(query)
-if err != nil {
-    log.Fatal(err)
+var rows []struct {
+    Name  string  `json:"name"`
+    Total float64 `json:"total"`
 }
+err := db.QueryInto(ctx, "STREAM e FROM events WHERE e.subject UNDER '/customer' MAP { name: e.data.name, total: e.data.total }", &rows)
 
-for _, result := range results {
-    fmt.Printf("Result: %v\n", result)
-}
+var counts []int
+err = db.QueryInto(ctx, "STREAM e FROM events WHERE e.type == 'io.example.shop.order-placed' MAP COUNT()", &counts)
+// counts[0] is the count
 ```
 
-### Querying Events (Alternative Method)
+## GDPR: reference payloads and erasure
+
+Store a payload as reference data and it can be erased later. The event, its hash and the chain stay intact, the payload becomes `{}`.
 
 ```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
+db.Commit(ctx, []genesisdb.NewEvent{{
+    Source: "io.example.shop", Subject: "/customer/42", Type: "io.example.shop.customer-registered",
+    Data:    map[string]any{"name": "Bruce", "email": "bruce@example.com"},
+    Options: &genesisdb.CommitOptions{StoreDataAsReference: true},
+}})
 
-query := `STREAM e FROM events WHERE e.type == "io.genesisdb.app.customer-added" ORDER BY e.time DESC LIMIT 20 MAP { subject: e.subject, firstName: e.data.firstName }`
-
-results, err := client.QueryEvents(query)
-if err != nil {
-    log.Fatal(err)
-}
-
-for _, result := range results {
-    fmt.Printf("Result: %v\n", result)
-}
+_, err := db.Erase(ctx, "/customer/42") // administrator token
 ```
 
+Inline payloads are immutable. `Erase` on a subject without reference payloads returns an error matching `ErrUnprocessable`, on a subject without events `ErrNotFound`.
 
-## Health Checks
+## Schemas
 
 ```go
-import "github.com/genesisdb-io/genesisdb-io-client-go/pkg/genesisdb"
+err := db.RegisterSchema(ctx, "io.example.shop.order-placed", genesisdb.Schema{
+    "type":       "object",
+    "properties": map[string]any{"total": map[string]any{"type": "number"}},
+    "required":   []string{"total"},
+})
 
-// Ping the API
-response, err := client.Ping()
-if err != nil {
-    log.Fatal(err)
-}
-fmt.Printf("Ping response: %s\n", response)
-
-// Run audit to check event consistency
-response, err = client.Audit()
-if err != nil {
-    log.Fatal(err)
-}
-fmt.Printf("Audit response: %s\n", response)
+schemas, err := db.Schemas(ctx)
 ```
 
-## Error Handling
+Commits of that type are validated. A violation returns `*Error` with status 400. Registering a type twice returns `ErrConflict`.
 
-All methods return errors when something goes wrong. Make sure to check for errors and handle them appropriately.
+## Catalog, status, administration
+
+```go
+subjects, err := db.Subjects(ctx)  // ["/customer", "/order"]
+types, err := db.Types(ctx)        // ["io.example.shop.customer-registered", ...]
+status, err := db.Status(ctx)      // engine version, event counts, storage, readiness
+pong, err := db.Ping(ctx)          // "Pong", no token required
+
+audit, err := db.Audit(ctx)        // "Audit passed. All 1234 events integrity checks succeeded."
+```
+
+Audit, erase and schema registration need the administrator token. Everything else works with a reader token (`GENESISDB_READ_TOKEN`), commit additionally with a writer token.
+
+## Errors
+
+Every non-2xx answer returns `*Error` with `Operation`, `Status` and `Body`. `errors.Is` works with the sentinels `ErrUnauthorized`, `ErrForbidden`, `ErrNotFound`, `ErrConflict`, `ErrPreconditionFailed`, `ErrUnprocessable` and `ErrNotReady`. A 412 returns `*PreconditionFailedError` with `Type` and `Reason`, which also matches `ErrPreconditionFailed`.
+
+## Configuration
+
+```go
+genesisdb.New(genesisdb.Config{
+    URL:        "http://localhost:8080", // or GENESISDB_URL
+    Token:      "...",                   // or GENESISDB_AUTH_TOKEN
+    HTTPClient: &http.Client{Timeout: 10 * time.Second}, // optional, default 30 s; subscriptions never time out
+})
+```
+
+## Development
+
+```bash
+go test ./...                                                                     # unit tests against a fake server
+GENESISDB_URL=http://localhost:8080 GENESISDB_AUTH_TOKEN=... go test -run TestIntegration ./...   # against a running GenesisDB
+```
 
 ## License
 
 MIT
-
-## Author
-
-* E-Mail: mail@genesisdb.io
-* URL: https://www.genesisdb.io
-* Docs: https://docs.genesisdb.io

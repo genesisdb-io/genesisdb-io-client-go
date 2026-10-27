@@ -60,7 +60,7 @@ func TestCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.path != "/api/v1/commit" || record.auth != "Bearer "+token {
+	if record.path != "/api/v2/commit" || record.auth != "Bearer "+token {
 		t.Fatalf("request %+v", record)
 	}
 	var body map[string]any

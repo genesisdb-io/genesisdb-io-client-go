@@ -74,13 +74,13 @@ func New(config Config) (*Client, error) {
 
 // Ping is the liveness check. It needs no token on the server. Returns "Pong".
 func (c *Client) Ping(ctx context.Context) (string, error) {
-	return c.text(ctx, http.MethodGet, "/ping", nil, "ping")
+	return c.text(ctx, http.MethodGet, "/api/v2/ping", nil, "ping")
 }
 
 // Status returns engine version, host, event counts, storage format and readiness.
 func (c *Client) Status(ctx context.Context) (*Status, error) {
 	var status Status
-	if err := c.decodeJSON(ctx, http.MethodGet, "/api/v1/status", nil, "status", &status); err != nil {
+	if err := c.decodeJSON(ctx, http.MethodGet, "/api/v2/status", nil, "status", &status); err != nil {
 		return nil, err
 	}
 	return &status, nil
@@ -89,7 +89,7 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 // Audit verifies the hash chain of the whole store. Administrator token.
 // Returns the audit text, which starts with "Audit passed" on success.
 func (c *Client) Audit(ctx context.Context) (string, error) {
-	return c.text(ctx, http.MethodGet, "/api/v1/status/audit", nil, "audit")
+	return c.text(ctx, http.MethodGet, "/api/v2/admin/audit", nil, "audit")
 }
 
 // Events
@@ -106,7 +106,7 @@ func (c *Client) Commit(ctx context.Context, events []NewEvent, preconditions ..
 		body["preconditions"] = preconditions
 	}
 	var stored []Event
-	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v1/commit", body, "commit", func(line []byte) error {
+	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v2/commit", body, "commit", func(line []byte) error {
 		var event Event
 		if err := json.Unmarshal(line, &event); err != nil {
 			return err
@@ -125,7 +125,7 @@ func (c *Client) Fetch(ctx context.Context, subject string, options *FetchOption
 		body["options"] = options
 	}
 	events := []Event{}
-	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v1/fetch", body, "fetch", func(line []byte) error {
+	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v2/fetch", body, "fetch", func(line []byte) error {
 		var event Event
 		if err := json.Unmarshal(line, &event); err != nil {
 			return err
@@ -151,7 +151,7 @@ func (c *Client) Subscribe(ctx context.Context, subject string, options *Subscri
 			body["options"] = options.FetchOptions
 		}
 	}
-	request, err := c.newRequest(ctx, http.MethodPost, "/api/v1/subscribe", body)
+	request, err := c.newRequest(ctx, http.MethodPost, "/api/v2/subscribe", body)
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (c *Client) Subscribe(ctx context.Context, subject string, options *Subscri
 // row. A bare aggregate returns one row holding the value.
 func (c *Client) Query(ctx context.Context, query string) ([]json.RawMessage, error) {
 	rows := []json.RawMessage{}
-	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v1/query", map[string]any{"query": query}, "query", func(line []byte) error {
+	err := c.decodeNDJSON(ctx, http.MethodPost, "/api/v2/query", map[string]any{"query": query}, "query", func(line []byte) error {
 		rows = append(rows, append(json.RawMessage(nil), line...))
 		return nil
 	})
@@ -238,12 +238,12 @@ func (c *Client) QueryInto(ctx context.Context, query string, target any) error 
 
 // Subjects returns the distinct top level subjects, sorted.
 func (c *Client) Subjects(ctx context.Context) ([]string, error) {
-	return c.catalog(ctx, "/api/v1/subjects", "subjects", "subject")
+	return c.catalog(ctx, "/api/v2/subjects", "subjects", "subject")
 }
 
 // Types returns the distinct event types, sorted.
 func (c *Client) Types(ctx context.Context) ([]string, error) {
-	return c.catalog(ctx, "/api/v1/types", "types", "type")
+	return c.catalog(ctx, "/api/v2/types", "types", "type")
 }
 
 func (c *Client) catalog(ctx context.Context, path, operation, field string) ([]string, error) {
@@ -264,14 +264,14 @@ func (c *Client) catalog(ctx context.Context, path, operation, field string) ([]
 // RegisterSchema registers a schema for an event type. A type that already has
 // one returns an error matching ErrConflict. Administrator token.
 func (c *Client) RegisterSchema(ctx context.Context, eventType string, schema Schema) error {
-	_, err := c.text(ctx, http.MethodPost, "/api/v1/schemas", map[string]any{"type": eventType, "schema": schema}, "registerSchema")
+	_, err := c.text(ctx, http.MethodPost, "/api/v2/schemas", map[string]any{"type": eventType, "schema": schema}, "registerSchema")
 	return err
 }
 
 // Schemas returns every registered schema.
 func (c *Client) Schemas(ctx context.Context) ([]RegisteredSchema, error) {
 	schemas := []RegisteredSchema{}
-	err := c.decodeNDJSON(ctx, http.MethodGet, "/api/v1/schemas", nil, "schemas", func(line []byte) error {
+	err := c.decodeNDJSON(ctx, http.MethodGet, "/api/v2/schemas", nil, "schemas", func(line []byte) error {
 		var schema RegisteredSchema
 		if err := json.Unmarshal(line, &schema); err != nil {
 			return err
@@ -289,7 +289,7 @@ func (c *Client) Schemas(ctx context.Context) ([]RegisteredSchema, error) {
 // one without reference payloads ErrUnprocessable. Administrator token.
 // Returns the server's confirmation text.
 func (c *Client) Erase(ctx context.Context, subject string) (string, error) {
-	return c.text(ctx, http.MethodPost, "/api/v1/erase", map[string]any{"subject": subject}, "erase")
+	return c.text(ctx, http.MethodPost, "/api/v2/admin/erase", map[string]any{"subject": subject}, "erase")
 }
 
 // Transport

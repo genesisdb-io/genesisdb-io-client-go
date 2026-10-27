@@ -103,7 +103,7 @@ type RegisteredSchema struct {
 	Schema Schema `json:"schema"`
 }
 
-// Status is the body of GET /api/v1/status.
+// Status is the body of GET /api/v2/status.
 type Status struct {
 	Engine struct {
 		Version string `json:"version"`

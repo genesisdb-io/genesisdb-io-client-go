@@ -2,7 +2,7 @@
 
 The official Go client for [GenesisDB](https://www.genesisdb.io), the open source event sourcing database. Standard library only, no dependencies.
 
-> **Version 2.0.0 targets GenesisDB 2.0 and is not compatible with GenesisDB 1.x servers or with the 1.x client API.** Routes, configuration, type names and method signatures have changed. Keep a 1.x client for a 1.x server.
+> **Version 2.1.0 targets GenesisDB 2.1 and is not compatible with GenesisDB 1.x servers or with the 1.x client API.** Routes, configuration, type names and method signatures have changed. Keep a 1.x client for a 1.x server.
 >
 > Existing 1.x clients keep working against a GenesisDB 2.0 server, which still serves the unchanged 1.x API under `/api/v1`, so the server can be upgraded first and the clients at your own pace. New 2.0 features (stored events returned by commit, upper bounds, schemas, typed errors) need this 2.0.0 client.
 
@@ -88,6 +88,8 @@ err := db.Subscribe(ctx, "/order", &genesisdb.SubscribeOptions{Interval: 500 * t
 The `FetchOptions` bounds work here as well, so a consumer that persists the last processed event ID resumes with `LowerBound`.
 
 ## Queries
+
+Use `e.tags CONTAINS 'a'` with `AND`, `OR` and parentheses in queries and preconditions. Keep `IN` for scalar fields.
 
 [GDBQL](https://github.com/genesisdb-io/genesisdb/blob/main/docs/gdbql.md) runs on the server. `Query` returns raw JSON rows, `QueryInto` decodes them into a slice.
 

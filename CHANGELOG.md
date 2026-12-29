@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- Added optional event tags and the `HasTags` precondition.
+
 ## 2.0.0
 
 Rewritten for GenesisDB 2.0. This release is not compatible with GenesisDB 1.x servers or with the 1.x client API.

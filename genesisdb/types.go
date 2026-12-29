@@ -9,6 +9,7 @@ import (
 // are the CloudEvents attributes.
 type Event struct {
 	Source          string          `json:"source"`
+	Tags            string          `json:"tags,omitempty"`
 	Subject         string          `json:"subject"`
 	Type            string          `json:"type"`
 	SpecVersion     string          `json:"specversion"`
@@ -37,6 +38,7 @@ type NewEvent struct {
 	// encodes to an object.
 	Data    any            `json:"data"`
 	Options *CommitOptions `json:"options,omitempty"`
+	Tags    string         `json:"tags,omitempty"` // JSON-encoded array of tokens.
 }
 
 // CommitOptions are per-event options for a commit.
@@ -47,7 +49,7 @@ type CommitOptions struct {
 }
 
 // Precondition is checked atomically with a commit. Build one with
-// IsSubjectNew, IsSubjectExisting or IsQueryResultTrue.
+// IsSubjectNew, IsSubjectExisting, HasTags or IsQueryResultTrue.
 type Precondition struct {
 	Type    string         `json:"type"`
 	Payload map[string]any `json:"payload"`
@@ -61,6 +63,11 @@ func IsSubjectNew(subject string) Precondition {
 // IsSubjectExisting holds when the subject or a descendant has events.
 func IsSubjectExisting(subject string) Precondition {
 	return Precondition{Type: "isSubjectExisting", Payload: map[string]any{"subject": subject}}
+}
+
+// HasTags requires every tag on one previously committed event.
+func HasTags(tags ...string) Precondition {
+	return Precondition{Type: "hasTags", Payload: map[string]any{"tags": append([]string{}, tags...)}}
 }
 
 // IsQueryResultTrue holds when the GDBQL query result is true.
